@@ -11,15 +11,21 @@ import AppointmentModel, { AppointmentDocument } from "../models/appointment";
 import { UserProfileService } from "./user-profile.service";
 import { UserService } from "./user.service";
 
-const STREAM_KEY = process.env.STREAM_API_KEY!;
-const STREAM_SECRET = process.env.STREAM_API_SECRET!;
+const STREAM_KEY = process.env.STREAM_API_KEY;
+const STREAM_SECRET = process.env.STREAM_API_SECRET;
 const SYSTEM_USER_ID = "system-yosemite";
 
-if (!STREAM_KEY || !STREAM_SECRET) {
-  throw new Error("Stream Chat credentials missing in env");
-}
+let _streamServer: StreamChat | null = null;
 
-const streamServer = StreamChat.getInstance(STREAM_KEY, STREAM_SECRET);
+const getStreamServer = (): StreamChat => {
+  if (!STREAM_KEY || !STREAM_SECRET) {
+    throw new ChatServiceError("Stream Chat credentials missing in env (STREAM_API_KEY, STREAM_API_SECRET)", 503);
+  }
+  if (!_streamServer) {
+    _streamServer = StreamChat.getInstance(STREAM_KEY, STREAM_SECRET);
+  }
+  return _streamServer;
+};
 
 // Appointment chat window
 const PRE_WINDOW_MINUTES = 60 * 24;
@@ -138,13 +144,13 @@ export const ChatService = {
     if (!userId) throw new ChatServiceError("userId is required");
 
     return {
-      token: streamServer.createToken(userId),
+      token: getStreamServer().createToken(userId),
       expiresAt: Date.now() + 24 * 60 * 60 * 1000,
     };
   },
 
   async initSystemUserOnce() {
-    await streamServer.upsertUser({
+    await getStreamServer().upsertUser({
       id: SYSTEM_USER_ID,
       name: "Yosemite System",
       role: "admin",
@@ -165,7 +171,8 @@ export const ChatService = {
 
     const parentId = appointment.companion.parent.id;
     //Upsert parent user in Stream
-    await streamServer.upsertUser({
+    const stream = getStreamServer();
+    await stream.upsertUser({
       id: parentId,
       name: appointment.companion.parent.name || "Pet Owner",
       role: "user",
@@ -173,7 +180,7 @@ export const ChatService = {
 
     const vetId = appointment.lead?.id ?? null;
     // Upsert vet user in Stream if assigned
-    await streamServer.upsertUser({
+    await stream.upsertUser({
       id: vetId!,
       name: appointment.lead?.name || "Vet",
       role: "user",
@@ -185,7 +192,7 @@ export const ChatService = {
     const members = [parentId];
     if (vetId) members.push(vetId);
 
-    await streamServer.upsertUser({
+    await stream.upsertUser({
       id: SYSTEM_USER_ID,
       name: "Yosemite System",
       role: "admin",
@@ -205,7 +212,7 @@ export const ChatService = {
     };
 
     // IMPORTANT: include created_by_id (or created_by)
-    const channel = streamServer.channel("messaging", channelId, {
+    const channel = stream.channel("messaging", channelId, {
       ...data,
       created_by_id: parentId,
     });
@@ -254,6 +261,7 @@ export const ChatService = {
 
     if (existing) return existing;
 
+    const stream = getStreamServer();
     // Upsert users in Stream
     for (const userId of members) {
       const userProfile = await UserProfileService.getByUserId(
@@ -262,7 +270,7 @@ export const ChatService = {
       );
       const user = await UserService.getById(userId);
 
-      await streamServer.upsertUser({
+      await stream.upsertUser({
         name: user?.firstName + " " + user?.lastName || "User",
         id: userId,
         image:
@@ -275,7 +283,7 @@ export const ChatService = {
 
     const channelId = `od_${hash}`;
 
-    await streamServer
+    await stream
       .channel("team", channelId, {
         members,
         created_by_id: userA,
@@ -314,6 +322,7 @@ export const ChatService = {
       throw new ChatServiceError("Group chat needs at least 2 members");
     }
 
+    const stream = getStreamServer();
     // Upsert users in Stream
     for (const userId of members) {
       const userProfile = await UserProfileService.getByUserId(
@@ -322,7 +331,7 @@ export const ChatService = {
       );
       const user = await UserService.getById(userId);
 
-      await streamServer.upsertUser({
+      await stream.upsertUser({
         name: user?.firstName + " " + user?.lastName || "User",
         id: userId,
         image:
@@ -340,7 +349,7 @@ export const ChatService = {
       created_by_id: createdBy,
     };
 
-    await streamServer.channel("team", channelId, channelData).create();
+    await stream.channel("team", channelId, channelData).create();
 
     return ChatSessionModel.create({
       type: "ORG_GROUP",
@@ -393,7 +402,7 @@ export const ChatService = {
     const session = await ChatSessionModel.findById(sessionId);
     if (!session) return;
 
-    const channel = streamServer.channel(
+    const channel = getStreamServer().channel(
       getStreamChannelType(session.type),
       session.channelId,
     );
@@ -430,6 +439,7 @@ export const ChatService = {
 
     if (newMembers.length === 0) return session;
 
+    const stream = getStreamServer();
     // Upsert users in Stream
     for (const userId of newMembers) {
       const userProfile = await UserProfileService.getByUserId(
@@ -438,7 +448,7 @@ export const ChatService = {
       );
       const user = await UserService.getById(userId);
 
-      await streamServer.upsertUser({
+      await stream.upsertUser({
         name: user?.firstName + " " + user?.lastName || "User",
         id: userId,
         image:
@@ -450,7 +460,7 @@ export const ChatService = {
     session.members.push(...newMembers);
     await session.save();
 
-    const channel = streamServer.channel("team", session.channelId);
+    const channel = stream.channel("team", session.channelId);
     await channel.addMembers(newMembers);
 
     return session;
@@ -481,7 +491,7 @@ export const ChatService = {
 
     await session.save();
 
-    const channel = streamServer.channel("team", session.channelId);
+    const channel = getStreamServer().channel("team", session.channelId);
     await channel.removeMembers(memberIds);
 
     return session;
@@ -512,7 +522,7 @@ export const ChatService = {
 
     await session.save();
 
-    const channel = streamServer.channel("team", session.channelId);
+    const channel = getStreamServer().channel("team", session.channelId);
 
     const data: YosemiteChannelResponse = {
       name: updates.title,
@@ -529,7 +539,7 @@ export const ChatService = {
 
     assertGroupAdmin(session, actorUserId);
 
-    const channel = streamServer.channel("team", session.channelId);
+    const channel = getStreamServer().channel("team", session.channelId);
 
     try {
       await channel.delete();

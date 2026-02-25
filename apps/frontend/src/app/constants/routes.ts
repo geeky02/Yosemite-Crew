@@ -16,6 +16,7 @@ export const appRoutes: RouteItem[] = [
   { name: "Inventory", href: "/inventory", verify: true },
   { name: "Forms", href: "/forms", verify: true },
   { name: "Doc Signing", href: "/doc-signing", verify: true },
+  { name: "Documents", href: "/documents", verify: true },
 ];
 
 export const devRoutes: RouteItem[] = [

@@ -157,10 +157,10 @@ const verifyTokenMobile = (token: string): Promise<JwtPayload> => {
 
 // Firebase Config
 
-if (!admin.apps.length) {
+if (!admin.apps.length && process.env.GOOGLE_APPLICATION_CREDENTIALS) {
   admin.initializeApp({
     credential: admin.credential.cert(
-      process.env.GOOGLE_APPLICATION_CREDENTIALS!,
+      process.env.GOOGLE_APPLICATION_CREDENTIALS,
     ),
   });
 }

@@ -6,14 +6,17 @@ import { useAuthStore } from "@/app/stores/authStore";
 import Sidebar from "@/app/ui/layout/Sidebar/Sidebar";
 import "@stripe/connect-js";
 
+const isAuthGuardDisabled = process.env.NEXT_PUBLIC_DISABLE_AUTH_GUARD === "true";
+
 const SessionInitializer = ({ children }: { children: React.ReactNode }) => {
   const status = useAuthStore((s) => s.status);
 
   useEffect(() => {
+    if (isAuthGuardDisabled) return;
     void useAuthStore.getState().checkSession();
   }, []);
 
-  const isChecking = status === "idle" || status === "checking";
+  const isChecking = !isAuthGuardDisabled && (status === "idle" || status === "checking");
 
   return (
     <div className="flex h-screen flex-1 lg:overflow-hidden">

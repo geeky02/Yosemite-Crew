@@ -33,7 +33,8 @@ export function createApp() {
     (req, res) => DocumensoWebhookController.handle(req, res),
   );
 
-  app.use(fileUpload());
+  const MAX_UPLOAD_FILE_SIZE = 1 * 1024 * 1024; // 1 MB — only allow 1MB or less
+  app.use(fileUpload({ limits: { fileSize: MAX_UPLOAD_FILE_SIZE } }));
 
   if (process.env.LOCAL_DEVELOPMENT) {
 
